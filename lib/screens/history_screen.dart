@@ -69,6 +69,8 @@ class HistoryScreen extends StatelessWidget {
                     ),
                   ],
                 ),
+                const SizedBox(height: 14),
+                const _WeeklyChartPlaceholder(),
               ],
             ),
           ),
@@ -211,6 +213,93 @@ class _StatSummaryCard extends StatelessWidget {
             style: const TextStyle(
               fontSize: 12.5,
               color: AppColors.textSecondary,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _WeeklyChartPlaceholder extends StatelessWidget {
+  const _WeeklyChartPlaceholder();
+
+  // TODO(Member 2/3): Ganti dengan data agregasi mingguan dari database/history.
+  static const List<MapEntry<String, double>> _mockDays = [
+    MapEntry('Sen', 0.45),
+    MapEntry('Sel', 0.70),
+    MapEntry('Rab', 0.35),
+    MapEntry('Kam', 0.85),
+    MapEntry('Jum', 0.60),
+    MapEntry('Sab', 0.25),
+    MapEntry('Min', 0.50),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                'Aktivitas Mingguan',
+                style: TextStyle(
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.textPrimary,
+                ),
+              ),
+              Text(
+                'Mock Data',
+                style: TextStyle(
+                  fontSize: 11.5,
+                  color: AppColors.textMuted,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          SizedBox(
+            height: 82,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: _mockDays.map((entry) {
+                return Column(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    Container(
+                      width: 22,
+                      height: 54 * entry.value,
+                      decoration: BoxDecoration(
+                        color: entry.value > 0.7
+                            ? AppColors.primary
+                            : AppColors.primaryLight,
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      entry.key,
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: AppColors.textSecondary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                );
+              }).toList(),
             ),
           ),
         ],

@@ -15,6 +15,7 @@ class OnboardingScreen extends StatefulWidget {
 
 class _OnboardingScreenState extends State<OnboardingScreen> {
   int _selectedApproach = 0;
+  bool _notificationGranted = false;
 
   @override
   Widget build(BuildContext context) {
@@ -86,6 +87,79 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                           'Tetapkan zona fokus fisik (seperti meja belajar atau perpustakaan) untuk menjaga konsistensi.',
                       isSelected: _selectedApproach == 1,
                       onTap: () => setState(() => _selectedApproach = 1),
+                    ),
+                    const SizedBox(height: 16),
+                    // Kartu Status Izin (Mock)
+                    Container(
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: AppColors.surface,
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(color: AppColors.border),
+                      ),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 42,
+                            height: 42,
+                            decoration: BoxDecoration(
+                              color: _notificationGranted
+                                  ? AppColors.secondaryLight
+                                  : AppColors.warningLight,
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Icon(
+                              _notificationGranted
+                                  ? Icons.notifications_active_rounded
+                                  : Icons.notifications_none_rounded,
+                              color: _notificationGranted
+                                  ? AppColors.secondary
+                                  : AppColors.warning,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text(
+                                  'Izin Notifikasi',
+                                  style: TextStyle(
+                                    fontSize: 14.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.textPrimary,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  _notificationGranted
+                                      ? 'Aktif (simulasi)'
+                                      : 'Diperlukan untuk pengingat sesi',
+                                  style: const TextStyle(
+                                    fontSize: 12.5,
+                                    color: AppColors.textSecondary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: () {
+                              // TODO(Member 2/3): Sambungkan ke permission_handler / local_notifications.
+                              setState(() => _notificationGranted = !_notificationGranted);
+                            },
+                            child: Text(
+                              _notificationGranted ? 'Aktif' : 'Izinkan',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w700,
+                                color: _notificationGranted
+                                    ? AppColors.secondary
+                                    : AppColors.primary,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ],
                 ),
