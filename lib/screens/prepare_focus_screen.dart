@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../services/location_service.dart';
 import '../controllers/tomodoro_controller.dart';
 import '../models/focus_plan.dart';
 import '../theme/app_theme.dart';
@@ -34,7 +35,7 @@ class _PrepareFocusScreenState extends State<PrepareFocusScreen> {
   @override
   void initState() {
     super.initState();
-    _radiusMeters = widget.plan.radiusMeters;
+    _radiusMeters = LocationService.focusRadiusMeters.round();
     _physicalFocusEnabled = widget.plan.physicalFocusEnabled;
     _locationName = widget.plan.locationName;
   }
@@ -293,15 +294,6 @@ class _PrepareFocusScreenState extends State<PrepareFocusScreen> {
                                   ),
                                 ),
                               ],
-                            ),
-                            Slider(
-                              value: _radiusMeters.toDouble(),
-                              min: 20,
-                              max: 150,
-                              divisions: 13,
-                              activeColor: AppColors.secondary,
-                              inactiveColor: AppColors.surfaceWarm,
-                              onChanged: (v) => setState(() => _radiusMeters = v.round()),
                             ),
                           ],
                         ],

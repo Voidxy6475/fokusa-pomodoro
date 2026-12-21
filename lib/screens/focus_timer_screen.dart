@@ -15,7 +15,7 @@ class FocusTimerScreen extends StatelessWidget {
   Future<void> _handleFinishEarly(BuildContext context) async {
     final confirmed = await showSessionConfirmDialog(
       context,
-      planTitle: controller.activePlan.title,
+      planTitle: controller.sessionPlan.title,
       remainingTime: controller.formattedTime,
     );
     if (confirmed == true && context.mounted) {
@@ -31,7 +31,7 @@ class FocusTimerScreen extends StatelessWidget {
     return ListenableBuilder(
       listenable: controller,
       builder: (context, _) {
-        final plan = controller.activePlan;
+        final plan = controller.sessionPlan;
 
         return Scaffold(
           appBar: AppBar(

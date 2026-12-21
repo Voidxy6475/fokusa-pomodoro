@@ -70,7 +70,7 @@ class HistoryScreen extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: 14),
-                const _WeeklyChartPlaceholder(),
+                _WeeklyChart(minutes: controller.weeklyFocusMinutes),
               ],
             ),
           ),
@@ -221,22 +221,20 @@ class _StatSummaryCard extends StatelessWidget {
   }
 }
 
-class _WeeklyChartPlaceholder extends StatelessWidget {
-  const _WeeklyChartPlaceholder();
+class _WeeklyChart extends StatelessWidget {
+  /// Menit fokus 7 hari terakhir; indeks 6 adalah hari ini.
+  final List<int> minutes;
 
-  // TODO(Member 2/3): Ganti dengan data agregasi mingguan dari database/history.
-  static const List<MapEntry<String, double>> _mockDays = [
-    MapEntry('Sen', 0.45),
-    MapEntry('Sel', 0.70),
-    MapEntry('Rab', 0.35),
-    MapEntry('Kam', 0.85),
-    MapEntry('Jum', 0.60),
-    MapEntry('Sab', 0.25),
-    MapEntry('Min', 0.50),
-  ];
+  const _WeeklyChart({required this.minutes});
+
+  static const _dayNames = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'];
 
   @override
   Widget build(BuildContext context) {
+    final today = DateTime.now();
+    final maxMinutes = minutes.fold<int>(0, (m, v) => v > m ? v : m);
+    final total = minutes.fold<int>(0, (sum, v) => sum + v);
+
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -247,10 +245,10 @@ class _WeeklyChartPlaceholder extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Row(
+          Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
+              const Text(
                 'Aktivitas Mingguan',
                 style: TextStyle(
                   fontSize: 14.5,
@@ -259,8 +257,8 @@ class _WeeklyChartPlaceholder extends StatelessWidget {
                 ),
               ),
               Text(
-                'Mock Data',
-                style: TextStyle(
+                '$total mnt • 7 hari terakhir',
+                style: const TextStyle(
                   fontSize: 11.5,
                   color: AppColors.textMuted,
                   fontWeight: FontWeight.w600,
@@ -270,27 +268,42 @@ class _WeeklyChartPlaceholder extends StatelessWidget {
           ),
           const SizedBox(height: 14),
           SizedBox(
-            height: 82,
+            height: 96,
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.end,
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: _mockDays.map((entry) {
+              children: List.generate(minutes.length, (i) {
+                final value = minutes[i];
+                final ratio = maxMinutes == 0 ? 0.0 : value / maxMinutes;
+                final date = DateTime(
+                    today.year, today.month, today.day - (minutes.length - 1 - i));
                 return Column(
                   mainAxisAlignment: MainAxisAlignment.end,
                   children: [
+                    Text(
+                      value > 0 ? '$value' : '',
+                      style: const TextStyle(
+                        fontSize: 10,
+                        color: AppColors.textMuted,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
                     Container(
                       width: 22,
-                      height: 54 * entry.value,
+                      height: value > 0 ? 8 + 46 * ratio : 4,
                       decoration: BoxDecoration(
-                        color: entry.value > 0.7
-                            ? AppColors.primary
-                            : AppColors.primaryLight,
+                        color: value == 0
+                            ? AppColors.border
+                            : (ratio > 0.7
+                                ? AppColors.primary
+                                : AppColors.primaryLight),
                         borderRadius: BorderRadius.circular(6),
                       ),
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      entry.key,
+                      _dayNames[date.weekday - 1],
                       style: const TextStyle(
                         fontSize: 11,
                         color: AppColors.textSecondary,
@@ -299,7 +312,7 @@ class _WeeklyChartPlaceholder extends StatelessWidget {
                     ),
                   ],
                 );
-              }).toList(),
+              }),
             ),
           ),
         ],

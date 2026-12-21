@@ -40,16 +40,22 @@ class DatabaseBridge {
     });
   }
 
-  /// Mengisi data awal (3 plan contoh) sekali saja pada instalasi pertama.
-  Future<void> seedDefaultPlansIfNeeded(List<FocusPlan> defaults) async {
-    final seeded = await settings.getBool(SettingKeys.defaultPlansSeeded);
-    if (seeded == true) return;
-    if (await plans.count() == 0) {
-      for (final plan in defaults) {
-        await plans.upsert(plan);
+  /// Versi awal aplikasi pernah mengisi 3 plan contoh (id 1-3). Hapus sekali
+  /// saja agar yang tampil hanya data milik pengguna. Riwayat tetap utuh.
+  Future<void> purgeSamplePlansOnce() async {
+    if (await settings.getBool(SettingKeys.samplePlansPurged) == true) return;
+    const samples = {
+      '1': 'Belajar Flutter',
+      '2': 'Latihan Dart',
+      '3': 'Desain UI/UX',
+    };
+    for (final entry in samples.entries) {
+      final plan = await plans.getById(entry.key);
+      if (plan != null && plan.title == entry.value) {
+        await plans.delete(entry.key);
       }
     }
-    await settings.setBool(SettingKeys.defaultPlansSeeded, true);
+    await settings.setBool(SettingKeys.samplePlansPurged, true);
   }
 
   void attach(TomodoroController controller) {

@@ -36,7 +36,7 @@ class BrandHeader extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Text(
-                  'Tomodoro',
+                  'Fokusa',
                   style: TextStyle(
                     fontSize: 18,
                     fontWeight: FontWeight.w800,

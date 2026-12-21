@@ -116,7 +116,7 @@ class SettingsScreen extends StatelessWidget {
                     child: const Icon(Icons.info_outline_rounded, color: AppColors.primary),
                   ),
                   title: const Text(
-                    'Tomodoro Mobile',
+                    'Fokusa',
                     style: TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
                   ),
                   subtitle: const Text(
@@ -127,7 +127,7 @@ class SettingsScreen extends StatelessWidget {
                   onTap: () {
                     ScaffoldMessenger.of(context).showSnackBar(
                       const SnackBar(
-                        content: Text('Tomodoro v1.0.0 - Mobile Focus App'),
+                        content: Text('Fokusa v1.0.0 - Personalized Pomodoro'),
                         behavior: SnackBarBehavior.floating,
                       ),
                     );

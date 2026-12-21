@@ -11,9 +11,96 @@ class HomeScreen extends StatelessWidget {
 
   const HomeScreen({super.key, required this.controller});
 
+  String _greeting() {
+    final hour = DateTime.now().hour;
+    if (hour < 11) return 'Selamat pagi,';
+    if (hour < 15) return 'Selamat siang,';
+    if (hour < 18) return 'Selamat sore,';
+    return 'Selamat malam,';
+  }
+
+  Widget _buildEmpty(BuildContext context) {
+    return SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const BrandHeader(),
+            const SizedBox(height: 22),
+            Text(
+              _greeting(),
+              style: const TextStyle(
+                fontSize: 28,
+                fontWeight: FontWeight.w800,
+                color: AppColors.textPrimary,
+                letterSpacing: -0.6,
+              ),
+            ),
+            const SizedBox(height: 4),
+            const Text(
+              'Buat rencana fokus pertamamu untuk mulai.',
+              style: TextStyle(fontSize: 14.5, color: AppColors.textSecondary),
+            ),
+            const SizedBox(height: 22),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(20),
+              decoration: BoxDecoration(
+                color: AppColors.surface,
+                borderRadius: BorderRadius.circular(22),
+                border: Border.all(color: AppColors.border),
+              ),
+              child: Column(
+                children: [
+                  const Icon(Icons.checklist_rounded,
+                      size: 40, color: AppColors.primary),
+                  const SizedBox(height: 12),
+                  const Text(
+                    'Belum ada rencana fokus',
+                    style: TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  const Text(
+                    'Tentukan aktivitas, durasi fokus dan istirahat, serta area fokusmu.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                        fontSize: 13.5, color: AppColors.textSecondary),
+                  ),
+                  const SizedBox(height: 16),
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton.icon(
+                      onPressed: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) =>
+                                CreatePlanScreen(controller: controller),
+                          ),
+                        );
+                      },
+                      icon: const Icon(Icons.add_rounded, size: 20),
+                      label: const Text('Buat Rencana Pertama'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final activePlan = controller.activePlan;
+    final currentPlan = controller.activePlan;
+    if (currentPlan == null) return _buildEmpty(context);
+    final activePlan = currentPlan;
 
     return SafeArea(
       child: SingleChildScrollView(
@@ -30,8 +117,8 @@ class HomeScreen extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 22),
-            const Text(
-              'Selamat pagi,',
+            Text(
+              _greeting(),
               style: TextStyle(
                 fontSize: 28,
                 fontWeight: FontWeight.w800,

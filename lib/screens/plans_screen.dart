@@ -12,6 +12,33 @@ class PlansScreen extends StatelessWidget {
 
   const PlansScreen({super.key, required this.controller});
 
+  Future<void> _confirmDelete(BuildContext context, FocusPlan plan) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Hapus rencana?'),
+        content: Text('"${plan.title}" akan dihapus. Riwayat sesi tetap tersimpan.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Batal'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Hapus'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    final deleted = controller.deletePlan(plan.id);
+    if (!deleted && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Rencana sedang dipakai sesi aktif.')),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final plans = controller.plans;
@@ -65,13 +92,20 @@ class PlansScreen extends StatelessWidget {
             ),
           ),
           Expanded(
-            child: ListView.separated(
+            child: plans.isEmpty
+                ? const Center(
+                    child: Text(
+                      'Belum ada rencana. Ketuk "Baru" untuk membuat.',
+                      style: TextStyle(color: AppColors.textSecondary),
+                    ),
+                  )
+                : ListView.separated(
               padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
               itemCount: plans.length,
               separatorBuilder: (_, __) => const SizedBox(height: 14),
               itemBuilder: (context, index) {
                 final plan = plans[index];
-                final isSelected = controller.activePlan.id == plan.id;
+                final isSelected = controller.activePlan?.id == plan.id;
 
                 return _PlanCard(
                   plan: plan,
@@ -97,9 +131,7 @@ class PlansScreen extends StatelessWidget {
                       ),
                     );
                   },
-                  onDelete: plans.length > 1
-                      ? () => controller.deletePlan(plan.id)
-                      : null,
+                  onDelete: () => _confirmDelete(context, plan),
                 );
               },
             ),

@@ -7,7 +7,7 @@ class SettingKeys {
   static const vibrationEnabled = 'vibration_enabled';
   static const autoStartBreak = 'auto_start_break';
   static const physicalFocusDefault = 'physical_focus_default';
-  static const defaultPlansSeeded = 'default_plans_seeded';
+  static const samplePlansPurged = 'sample_plans_purged';
 
   const SettingKeys._();
 }

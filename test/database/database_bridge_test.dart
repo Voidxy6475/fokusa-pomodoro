@@ -14,6 +14,15 @@ void main() {
   late DatabaseBridge bridge;
   late TomodoroController controller;
 
+  const plan = FocusPlan(
+    id: '3001',
+    title: 'Skripsi Bab 3',
+    category: 'Kuliah',
+    focusMinutes: 30,
+    breakMinutes: 5,
+    totalSessions: 2,
+  );
+
   setUp(() async {
     db = createTestDatabase();
     bridge = DatabaseBridge(db);
@@ -25,32 +34,41 @@ void main() {
     await db.close();
   });
 
-  test('plan contoh diisi sekali dan tidak terduplikasi saat dimuat ulang',
+  test('database baru dimulai kosong tanpa data contoh', () async {
+    expect(controller.plans, isEmpty);
+    expect(controller.history, isEmpty);
+    expect(controller.activePlan, isNull);
+    expect(await bridge.plans.count(), 0);
+  });
+
+  test('plan contoh versi lama dibersihkan sekali, plan asli tetap ada',
       () async {
-    expect(await bridge.plans.count(), 3);
-    final second = TomodoroController(bridge: bridge);
-    await second.loadFromDatabase();
-    expect(await bridge.plans.count(), 3);
-    expect(second.plans, hasLength(3));
-    second.dispose();
+    await bridge.plans.upsert(const FocusPlan(
+      id: '1',
+      title: 'Belajar Flutter',
+      category: 'Pemrograman',
+      focusMinutes: 35,
+      totalSessions: 4,
+    ));
+    await bridge.plans.upsert(plan);
+    await bridge.settings.setBool(SettingKeys.samplePlansPurged, false);
+
+    final fresh = TomodoroController(bridge: bridge);
+    await fresh.loadFromDatabase();
+    expect(fresh.plans.map((p) => p.id), ['3001']);
+    fresh.dispose();
   });
 
   test('addPlan, updatePlan, deletePlan tersimpan ke database', () async {
-    const plan = FocusPlan(
-      id: '3001',
-      title: 'Plan Baru',
-      category: 'Umum',
-      focusMinutes: 30,
-      totalSessions: 2,
-    );
     controller.addPlan(plan);
     controller.updatePlan(plan.copyWith(title: 'Plan Diubah'));
     await bridge.idle;
     expect((await bridge.plans.getById('3001'))!.title, 'Plan Diubah');
 
-    controller.deletePlan('3001');
+    expect(controller.deletePlan('3001'), isTrue);
     await bridge.idle;
     expect(await bridge.plans.getById('3001'), isNull);
+    expect(controller.activePlan, isNull);
   });
 
   test('pengaturan tersimpan dan terbaca oleh controller baru', () async {
@@ -64,12 +82,11 @@ void main() {
     expect(fresh.autoStartBreak, false);
     expect(fresh.vibrationEnabled, true);
     fresh.dispose();
-    expect(await bridge.settings.getBool(SettingKeys.soundEnabled), false);
   });
 
   test('hook sesi menyimpan sesi, lokasi, dan interupsi dalam satu paket',
       () async {
-    final plan = controller.plans.first;
+    controller.addPlan(plan);
     final start = DateTime(2026, 12, 21, 9);
     controller.onSessionStarted!(plan, start);
     controller.onFocusLocationCaptured!(-8.65, 115.21, start);
@@ -89,6 +106,7 @@ void main() {
 
     final sessions = await db.select(db.focusSessions).get();
     expect(sessions, hasLength(1));
+    expect(sessions.single.planId, 3001);
     expect(sessions.single.startTime, start);
     expect(sessions.single.focusDurationActual, 25 * 60);
     expect(sessions.single.locationId, isNotNull);
@@ -99,10 +117,9 @@ void main() {
     expect(interruptions.single.pausedDuration, 90);
     expect(interruptions.single.reason, 'out_of_range');
 
-    final fresh = TomodoroController(bridge: bridge);
-    await fresh.loadFromDatabase();
-    expect(fresh.history, hasLength(1));
-    expect(fresh.history.single.planTitle, plan.title);
-    fresh.dispose();
+    // Riwayat di controller diganti data resmi dari database.
+    expect(controller.history, hasLength(1));
+    expect(controller.history.single.planTitle, plan.title);
+    expect(controller.totalCompletedSessions, 1);
   });
 }

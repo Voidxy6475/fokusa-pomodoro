@@ -38,7 +38,7 @@ class _TomodoroAppState extends State<TomodoroApp> {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Tomodoro',
+      title: 'Fokusa',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.lightTheme,
       home: OnboardingScreen(controller: widget.controller),

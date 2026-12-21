@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
 import '../models/focus_plan.dart';
 import '../models/session_history.dart';
@@ -43,77 +44,23 @@ class TomodoroController extends ChangeNotifier {
     required String status,
   })? onSessionCompleted;
 
-  final List<FocusPlan> _plans = [
-    const FocusPlan(
-      id: '1',
-      title: 'Belajar Flutter',
-      category: 'Pemrograman',
-      notes: 'State management & custom widget',
-      focusMinutes: 35,
-      breakMinutes: 7,
-      totalSessions: 4,
-      physicalFocusEnabled: true,
-      locationName: 'Meja Belajar',
-      radiusMeters: 50,
-    ),
-    const FocusPlan(
-      id: '2',
-      title: 'Latihan Dart',
-      category: 'Coding',
-      notes: 'Async, Future, dan Stream',
-      focusMinutes: 25,
-      breakMinutes: 5,
-      totalSessions: 3,
-      physicalFocusEnabled: true,
-      locationName: 'Perpustakaan',
-      radiusMeters: 50,
-    ),
-    const FocusPlan(
-      id: '3',
-      title: 'Desain UI/UX',
-      category: 'Desain',
-      notes: 'Wireframe & prototipe aplikasi mobile',
-      focusMinutes: 45,
-      breakMinutes: 10,
-      totalSessions: 2,
-      physicalFocusEnabled: false,
-      locationName: 'Studio Kerja',
-      radiusMeters: 50,
-    ),
-  ];
-
-  final List<SessionHistory> _history = [
-    SessionHistory(
-      id: 'h1',
-      planTitle: 'Belajar Flutter',
-      category: 'Pemrograman',
-      durationMinutes: 70,
-      sessionsCompleted: 2,
-      completedAt: DateTime.now().subtract(const Duration(hours: 3)),
-      status: 'Selesai',
-      physicalFocusVerified: true,
-    ),
-    SessionHistory(
-      id: 'h2',
-      planTitle: 'Latihan Dart',
-      category: 'Coding',
-      durationMinutes: 52,
-      sessionsCompleted: 2,
-      completedAt: DateTime.now().subtract(const Duration(days: 1)),
-      status: 'Selesai',
-      physicalFocusVerified: true,
-    ),
-  ];
+  final List<FocusPlan> _plans = [];
+  final List<SessionHistory> _history = [];
 
   int _currentTabIndex = 0;
-  String _selectedPlanId = '1';
+  String _selectedPlanId = '';
+
+  /// Plan yang sedang dijalankan; dikunci saat sesi dimulai agar tidak berubah
+  /// walau pengguna memilih atau menghapus plan lain di tengah sesi.
+  FocusPlan? _sessionPlan;
+  int _completedFocusSessions = 0;
 
   // Timer Engine state (berbasis DateTime.now() agar akurat di background)
   Timer? _timer;
   DateTime? _phaseEndTime;
   DateTime? _phaseSegmentStartTime;
-  int _remainingSeconds = 35 * 60;
-  int _totalSeconds = 35 * 60;
+  int _remainingSeconds = 25 * 60;
+  int _totalSeconds = 25 * 60;
   int _currentSessionNumber = 1;
   bool _isRunning = false;
   bool _isBreakMode = false;
@@ -146,10 +93,18 @@ class TomodoroController extends ChangeNotifier {
   List<FocusPlan> get plans => List.unmodifiable(_plans);
   List<SessionHistory> get history => List.unmodifiable(_history);
   int get currentTabIndex => _currentTabIndex;
-  FocusPlan get activePlan => _plans.firstWhere(
-        (p) => p.id == _selectedPlanId,
-        orElse: () => _plans.first,
-      );
+  /// Plan terpilih di UI, atau null jika belum ada plan sama sekali.
+  FocusPlan? get activePlan {
+    for (final p in _plans) {
+      if (p.id == _selectedPlanId) return p;
+    }
+    return _plans.isEmpty ? null : _plans.first;
+  }
+
+  /// Plan yang sedang/terakhir dijalankan. Hanya dipakai layar timer setelah
+  /// [startSession] dipanggil.
+  FocusPlan get sessionPlan => _sessionPlan!;
+  FocusPlan get _runningPlan => _sessionPlan!;
 
   int get remainingSeconds => _remainingSeconds;
   int get totalSeconds => _totalSeconds;
@@ -194,7 +149,9 @@ class TomodoroController extends ChangeNotifier {
   int get totalFocusMinutes =>
       _history.fold(0, (sum, item) => sum + item.durationMinutes);
 
-  int get totalCompletedSessions => _history.length;
+  /// Jumlah sesi fokus yang benar-benar diselesaikan (bukan jumlah riwayat).
+  int get totalCompletedSessions =>
+      _history.fold(0, (sum, item) => sum + item.sessionsCompleted);
 
   void setTabIndex(int index) {
     _currentTabIndex = index;
@@ -222,14 +179,16 @@ class TomodoroController extends ChangeNotifier {
     }
   }
 
-  void deletePlan(String id) {
-    if (_plans.length <= 1) return;
+  /// Mengembalikan false jika plan sedang dipakai sesi aktif.
+  bool deletePlan(String id) {
+    if (_isSessionActive && _sessionPlan?.id == id) return false;
     _plans.removeWhere((p) => p.id == id);
     _persist((b) => b.plans.delete(id));
     if (_selectedPlanId == id) {
-      _selectedPlanId = _plans.first.id;
+      _selectedPlanId = _plans.isEmpty ? '' : _plans.first.id;
     }
     notifyListeners();
+    return true;
   }
 
   void updatePlanLocation(
@@ -258,12 +217,15 @@ class TomodoroController extends ChangeNotifier {
   /// Memulai sesi Pomodoro baru dari activePlan (atau plan yang diberikan).
   Future<void> startSession([FocusPlan? plan]) async {
     final targetPlan = plan ?? activePlan;
+    if (targetPlan == null) return;
+    _sessionPlan = targetPlan;
     _selectedPlanId = targetPlan.id;
     onSessionStarted?.call(targetPlan, DateTime.now());
     _isBreakMode = false;
     _isSessionActive = true;
     _isAllSessionsCompleted = false;
     _currentSessionNumber = 1;
+    _completedFocusSessions = 0;
     _actualFocusDuration = Duration.zero;
     _actualBreakDuration = Duration.zero;
     _interruptionCount = 0;
@@ -299,7 +261,7 @@ class TomodoroController extends ChangeNotifier {
     _isGpsDisabled = false;
     _isBackInRange = false;
     _locationService.stopMonitoring();
-    _totalSeconds = activePlan.breakMinutes * 60;
+    _totalSeconds = _runningPlan.breakMinutes * 60;
     _remainingSeconds = _totalSeconds;
     _startTicker();
     notifyListeners();
@@ -308,15 +270,15 @@ class TomodoroController extends ChangeNotifier {
   void continueNextFocus() {
     _commitElapsedSegment();
     _isBreakMode = false;
-    if (_currentSessionNumber < activePlan.totalSessions) {
+    if (_currentSessionNumber < _runningPlan.totalSessions) {
       _currentSessionNumber++;
     }
     _isPausedOutOfRange = false;
     _isGpsDisabled = false;
     _isBackInRange = false;
-    _totalSeconds = activePlan.focusMinutes * 60;
+    _totalSeconds = _runningPlan.focusMinutes * 60;
     _remainingSeconds = _totalSeconds;
-    if (activePlan.physicalFocusEnabled) {
+    if (_runningPlan.physicalFocusEnabled) {
       _startLocationMonitoring();
     }
     _startTicker();
@@ -366,7 +328,8 @@ class TomodoroController extends ChangeNotifier {
     _isRunning = false;
 
     if (!_isBreakMode) {
-      if (_currentSessionNumber >= activePlan.totalSessions) {
+      _completedFocusSessions++;
+      if (_currentSessionNumber >= _runningPlan.totalSessions) {
         endSession(status: 'Selesai');
       } else {
         startBreakSession();
@@ -414,29 +377,29 @@ class TomodoroController extends ChangeNotifier {
 
     final focusMinutes = (_actualFocusDuration.inSeconds / 60)
         .round()
-        .clamp(0, activePlan.focusMinutes * activePlan.totalSessions);
+        .clamp(0, _runningPlan.focusMinutes * _runningPlan.totalSessions);
 
     _history.insert(
       0,
       SessionHistory(
         id: DateTime.now().millisecondsSinceEpoch.toString(),
-        planTitle: activePlan.title,
-        category: activePlan.category,
+        planTitle: _runningPlan.title,
+        category: _runningPlan.category,
         durationMinutes: focusMinutes > 0 ? focusMinutes : 1,
-        sessionsCompleted: _currentSessionNumber,
+        sessionsCompleted: _completedFocusSessions,
         completedAt: DateTime.now(),
         status: status,
         physicalFocusVerified:
-            activePlan.physicalFocusEnabled && _interruptionCount == 0,
+            _runningPlan.physicalFocusEnabled && _interruptionCount == 0,
       ),
     );
 
     onSessionCompleted?.call(
-      plan: activePlan,
+      plan: _runningPlan,
       actualFocusDuration: _actualFocusDuration,
       actualBreakDuration: _actualBreakDuration,
       interruptionCount: _interruptionCount,
-      sessionsCompleted: _currentSessionNumber,
+      sessionsCompleted: _completedFocusSessions,
       status: status,
     );
 
@@ -490,9 +453,11 @@ class TomodoroController extends ChangeNotifier {
     _timer = null;
     _phaseEndTime = null;
     _isRunning = false;
+    _alertPhaseChange();
 
     if (!_isBreakMode) {
-      if (_currentSessionNumber >= activePlan.totalSessions) {
+      _completedFocusSessions++;
+      if (_currentSessionNumber >= _runningPlan.totalSessions) {
         _isAllSessionsCompleted = true;
         endSession(status: 'Selesai');
       } else {
@@ -500,7 +465,7 @@ class TomodoroController extends ChangeNotifier {
           startBreakSession();
         } else {
           _isBreakMode = true;
-          _totalSeconds = activePlan.breakMinutes * 60;
+          _totalSeconds = _runningPlan.breakMinutes * 60;
           _remainingSeconds = _totalSeconds;
           _locationService.stopMonitoring();
           notifyListeners();
@@ -695,6 +660,12 @@ class TomodoroController extends ChangeNotifier {
   /// Menit fokus 7 hari terakhir (indeks 6 = hari ini) untuk grafik mingguan.
   List<int> get weeklyFocusMinutes => List.unmodifiable(_weeklyFocusMinutes);
 
+  /// Getar dan bunyi saat fase fokus/istirahat selesai, sesuai pengaturan.
+  void _alertPhaseChange() {
+    if (_vibrationEnabled) unawaited(HapticFeedback.vibrate());
+    if (_soundEnabled) unawaited(SystemSound.play(SystemSoundType.alert));
+  }
+
   void _persist(Future<void> Function(DatabaseBridge b) action) {
     final b = _bridge;
     if (b != null) b.enqueue(() => action(b));
@@ -706,14 +677,12 @@ class TomodoroController extends ChangeNotifier {
     final b = _bridge;
     if (b == null) return;
     try {
-      await b.seedDefaultPlansIfNeeded(List<FocusPlan>.of(_plans));
+      await b.purgeSamplePlansOnce();
       final plans = await b.plans.getAll();
-      if (plans.isNotEmpty) {
-        _plans
-          ..clear()
-          ..addAll(plans);
-        _selectedPlanId = _plans.first.id;
-      }
+      _plans
+        ..clear()
+        ..addAll(plans);
+      _selectedPlanId = _plans.isEmpty ? '' : _plans.first.id;
       final prefs = await b.settings.loadPrefs();
       _soundEnabled = prefs.soundEnabled;
       _vibrationEnabled = prefs.vibrationEnabled;
@@ -733,6 +702,10 @@ class TomodoroController extends ChangeNotifier {
     final b = _bridge;
     if (b == null) return;
     _weeklyFocusMinutes = await b.sessions.weeklyFocusMinutes();
+    // Ganti catatan sementara di memori dengan data resmi dari database.
+    _history
+      ..clear()
+      ..addAll(await b.sessions.getHistory());
     notifyListeners();
   }
 

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
 import '../controllers/tomodoro_controller.dart';
 import '../theme/app_theme.dart';
 import '../widgets/brand_header.dart';
@@ -15,7 +16,43 @@ class OnboardingScreen extends StatefulWidget {
 
 class _OnboardingScreenState extends State<OnboardingScreen> {
   int _selectedApproach = 0;
-  bool _notificationGranted = false;
+  bool _locationGranted = false;
+  bool _locationBlocked = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _refreshPermission();
+  }
+
+  void _applyPermission(LocationPermission permission) {
+    if (!mounted) return;
+    setState(() {
+      _locationGranted = permission == LocationPermission.always ||
+          permission == LocationPermission.whileInUse;
+      _locationBlocked = permission == LocationPermission.deniedForever;
+    });
+  }
+
+  Future<void> _refreshPermission() async {
+    try {
+      _applyPermission(await Geolocator.checkPermission());
+    } catch (e) {
+      debugPrint('Gagal membaca izin lokasi: $e');
+    }
+  }
+
+  Future<void> _requestPermission() async {
+    try {
+      if (_locationBlocked) {
+        await Geolocator.openAppSettings();
+        return;
+      }
+      _applyPermission(await Geolocator.requestPermission());
+    } catch (e) {
+      debugPrint('Gagal meminta izin lokasi: $e');
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -89,7 +126,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                       onTap: () => setState(() => _selectedApproach = 1),
                     ),
                     const SizedBox(height: 16),
-                    // Kartu Status Izin (Mock)
+                    // Kartu Status Izin Lokasi
                     Container(
                       padding: const EdgeInsets.all(16),
                       decoration: BoxDecoration(
@@ -103,16 +140,16 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                             width: 42,
                             height: 42,
                             decoration: BoxDecoration(
-                              color: _notificationGranted
+                              color: _locationGranted
                                   ? AppColors.secondaryLight
                                   : AppColors.warningLight,
                               borderRadius: BorderRadius.circular(12),
                             ),
                             child: Icon(
-                              _notificationGranted
-                                  ? Icons.notifications_active_rounded
-                                  : Icons.notifications_none_rounded,
-                              color: _notificationGranted
+                              _locationGranted
+                                  ? Icons.location_on_rounded
+                                  : Icons.location_off_rounded,
+                              color: _locationGranted
                                   ? AppColors.secondary
                                   : AppColors.warning,
                             ),
@@ -123,7 +160,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 const Text(
-                                  'Izin Notifikasi',
+                                  'Izin Lokasi',
                                   style: TextStyle(
                                     fontSize: 14.5,
                                     fontWeight: FontWeight.w700,
@@ -132,9 +169,11 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                                 ),
                                 const SizedBox(height: 2),
                                 Text(
-                                  _notificationGranted
-                                      ? 'Aktif (simulasi)'
-                                      : 'Diperlukan untuk pengingat sesi',
+                                  _locationGranted
+                                      ? 'Aktif'
+                                      : (_locationBlocked
+                                          ? 'Diblokir. Buka pengaturan untuk mengaktifkan'
+                                          : 'Diperlukan untuk Physical Focus (radius 50 m)'),
                                   style: const TextStyle(
                                     fontSize: 12.5,
                                     color: AppColors.textSecondary,
@@ -144,15 +183,14 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                             ),
                           ),
                           TextButton(
-                            onPressed: () {
-                              // TODO(Member 2/3): Sambungkan ke permission_handler / local_notifications.
-                              setState(() => _notificationGranted = !_notificationGranted);
-                            },
+                            onPressed: _locationGranted ? null : _requestPermission,
                             child: Text(
-                              _notificationGranted ? 'Aktif' : 'Izinkan',
+                              _locationGranted
+                                  ? 'Aktif'
+                                  : (_locationBlocked ? 'Pengaturan' : 'Izinkan'),
                               style: TextStyle(
                                 fontWeight: FontWeight.w700,
-                                color: _notificationGranted
+                                color: _locationGranted
                                     ? AppColors.secondary
                                     : AppColors.primary,
                               ),
