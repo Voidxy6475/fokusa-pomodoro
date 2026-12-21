@@ -2,6 +2,11 @@
 
 > **Atur fokusmu, jaga ritmemu.**
 
+Nama Kelompok :
+1. Sela Loinati             (2401020057) -> Front End Developer
+2. I Putu Widhyatama        (2401020063) -> Database Engineer, Back End Developer
+3. I Nyoman Arya Putra Yasa (2401020066) -> Back End Developer
+
 Fokusa adalah aplikasi manajemen waktu berbasis Flutter yang menerapkan
 teknik Pomodoro secara fleksibel. Pengguna dapat membuat rencana fokus
 sendiri, menentukan aktivitas dan durasi kerja maupun istirahat, serta
