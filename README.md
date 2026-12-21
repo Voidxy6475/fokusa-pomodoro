@@ -15,7 +15,6 @@ dapat langsung menggunakan aplikasi tanpa membuat akun atau login.
 
 ## 1. Identitas Proyek
 
-<<<<<<< HEAD
   -----------------------------------------------------------------------
   Informasi                           Keterangan
   ----------------------------------- -----------------------------------
@@ -802,21 +801,3 @@ kesepakatan anggota kelompok dan institusi.
 ------------------------------------------------------------------------
 
 **Fokusa --- Atur fokusmu, jaga ritmemu.**
-=======
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
-
-## Setup Database (Anggota 3)
-
-Setelah `git pull`, jalankan:
-
-``` bash
-flutter pub get
-dart run build_runner build --delete-conflicting-outputs
-flutter test test/database
-```
-
-File `lib/database/app_database.g.dart` dihasilkan oleh Drift dan belum
-ada sebelum `build_runner` dijalankan.
->>>>>>> feature/database
