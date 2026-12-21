@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
 import '../controllers/tomodoro_controller.dart';
 import '../theme/app_theme.dart';
 import '../widgets/circular_timer_ring.dart';
@@ -111,7 +112,25 @@ class FocusTimerScreen extends StatelessWidget {
                         ),
                       ],
                     ),
-                    if (controller.isPausedOutOfRange ||
+                    if (controller.isGpsDisabled) ...[
+                      const SizedBox(height: 8),
+                      const StatusBadge(
+                        label:
+                            'GPS dimatikan. Aktifkan kembali lokasi untuk melanjutkan sesi',
+                        color: Colors.redAccent,
+                        backgroundColor: Color(0x1FFF5252),
+                        icon: Icons.gps_off_rounded,
+                      ),
+                      const SizedBox(height: 4),
+                      TextButton.icon(
+                        onPressed: Geolocator.openLocationSettings,
+                        icon: const Icon(Icons.settings_outlined, size: 16),
+                        label: const Text('Buka Pengaturan Lokasi'),
+                        style: TextButton.styleFrom(
+                          foregroundColor: Colors.redAccent,
+                        ),
+                      ),
+                    ] else if (controller.isPausedOutOfRange ||
                         controller.isBackInRange) ...[
                       const SizedBox(height: 8),
                       StatusBadge(
@@ -136,10 +155,13 @@ class FocusTimerScreen extends StatelessWidget {
                     timeText: controller.formattedTime,
                     statusLabel: controller.isRunning
                         ? 'Sedang Fokus'
-                        : controller.isPausedOutOfRange
-                            ? 'Di Luar Area'
-                            : 'Dijeda',
-                    ringColor: controller.isPausedOutOfRange
+                        : controller.isGpsDisabled
+                            ? 'GPS Mati'
+                            : controller.isPausedOutOfRange
+                                ? 'Di Luar Area'
+                                : 'Dijeda',
+                    ringColor: controller.isGpsDisabled ||
+                            controller.isPausedOutOfRange
                         ? Colors.redAccent
                         : AppColors.primary,
                     size: 260,
@@ -160,9 +182,11 @@ class FocusTimerScreen extends StatelessWidget {
                       label: Text(
                         controller.isRunning
                             ? 'Pause'
-                            : controller.isPausedOutOfRange
-                                ? 'Di Luar Area (Terkunci)'
-                                : 'Resume',
+                            : controller.isGpsDisabled
+                                ? 'GPS Mati (Terkunci)'
+                                : controller.isPausedOutOfRange
+                                    ? 'Di Luar Area (Terkunci)'
+                                    : 'Resume',
                       ),
                     ),
                   ),

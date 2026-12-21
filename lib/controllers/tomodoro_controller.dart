@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
+import 'package:geolocator/geolocator.dart';
 import '../models/focus_plan.dart';
 import '../models/session_history.dart';
 import '../services/location_service.dart';
@@ -20,6 +21,7 @@ class TomodoroController extends ChangeNotifier {
     double distanceMeters,
     double lat,
     double lng,
+    String reason,
   )? onInterruptionStarted;
   void Function(DateTime returnTime, Duration interruptionDuration)?
       onInterruptionEnded;
@@ -117,6 +119,7 @@ class TomodoroController extends ChangeNotifier {
   double _currentDistanceMeters = 0.0;
   bool _isInRange = true;
   bool _isPausedOutOfRange = false;
+  bool _isGpsDisabled = false;
   bool _isBackInRange = false;
   bool _isLocationReady = false;
   String? _locationStatusMessage;
@@ -153,14 +156,15 @@ class TomodoroController extends ChangeNotifier {
   double get currentDistanceMeters => _currentDistanceMeters;
   bool get isInRange => _isInRange;
   bool get isPausedOutOfRange => _isPausedOutOfRange;
+  bool get isGpsDisabled => _isGpsDisabled;
   bool get isBackInRange => _isBackInRange;
   bool get isLocationReady => _isLocationReady;
   String? get locationStatusMessage => _locationStatusMessage;
   int get interruptionCount => _interruptionCount;
   double get activeRadiusMeters => LocationService.focusRadiusMeters;
 
-  /// Tombol Resume hanya terkunci saat sedang terjeda karena keluar area fokus.
-  bool get canResume => !_isPausedOutOfRange;
+  /// Tombol Resume terkunci saat keluar area fokus atau GPS dimatikan.
+  bool get canResume => !_isPausedOutOfRange && !_isGpsDisabled;
 
   bool get soundEnabled => _soundEnabled;
   bool get vibrationEnabled => _vibrationEnabled;
@@ -250,6 +254,7 @@ class TomodoroController extends ChangeNotifier {
     _interruptionCount = 0;
     _currentInterruptionStart = null;
     _isPausedOutOfRange = false;
+    _isGpsDisabled = false;
     _isBackInRange = false;
     _isInRange = true;
     _currentDistanceMeters = 0.0;
@@ -276,6 +281,7 @@ class TomodoroController extends ChangeNotifier {
     _commitElapsedSegment();
     _isBreakMode = true;
     _isPausedOutOfRange = false;
+    _isGpsDisabled = false;
     _isBackInRange = false;
     _locationService.stopMonitoring();
     _totalSeconds = activePlan.breakMinutes * 60;
@@ -291,6 +297,7 @@ class TomodoroController extends ChangeNotifier {
       _currentSessionNumber++;
     }
     _isPausedOutOfRange = false;
+    _isGpsDisabled = false;
     _isBackInRange = false;
     _totalSeconds = activePlan.focusMinutes * 60;
     _remainingSeconds = _totalSeconds;
@@ -313,11 +320,10 @@ class TomodoroController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Melanjutkan timer secara manual (ditolak jika masih di luar radius 50m).
+  /// Melanjutkan timer secara manual (ditolak jika di luar radius 50m atau GPS mati).
   void resumeTimer() {
     if (_isRunning) return;
-    if (_isPausedOutOfRange) {
-      // Terkunci selama pengguna masih di luar area fokus.
+    if (_isPausedOutOfRange || _isGpsDisabled) {
       return;
     }
     if (_isBackInRange) {
@@ -362,6 +368,7 @@ class TomodoroController extends ChangeNotifier {
     _phaseSegmentStartTime = null;
     _isRunning = false;
     _isPausedOutOfRange = false;
+    _isGpsDisabled = false;
     _isBackInRange = false;
     _remainingSeconds = _totalSeconds;
     notifyListeners();
@@ -387,6 +394,7 @@ class TomodoroController extends ChangeNotifier {
 
     await _locationService.stopMonitoring();
     _isPausedOutOfRange = false;
+    _isGpsDisabled = false;
     _isBackInRange = false;
 
     final focusMinutes = (_actualFocusDuration.inSeconds / 60)
@@ -522,12 +530,90 @@ class TomodoroController extends ChangeNotifier {
     await _locationService.startMonitoring(
       radiusMeters: LocationService.focusRadiusMeters,
       onUpdate: _handleLocationUpdate,
+      onServiceStatusChanged: _handleServiceStatusChanged,
       onError: (error) {
         debugPrint('GPS stream error: $error');
         _locationStatusMessage = 'Sinyal GPS terganggu.';
         notifyListeners();
       },
     );
+  }
+
+  Future<void> _handleServiceStatusChanged(ServiceStatus status) async {
+    if (_isBreakMode || !_isSessionActive) return;
+
+    if (status == ServiceStatus.disabled) {
+      _isGpsDisabled = true;
+      _isBackInRange = false;
+      _locationStatusMessage =
+          'GPS dimatikan. Aktifkan kembali lokasi untuk melanjutkan sesi';
+
+      if (_isRunning) {
+        _syncRemainingFromClock();
+        _commitElapsedSegment();
+        _timer?.cancel();
+        _timer = null;
+        _phaseEndTime = null;
+        _isRunning = false;
+      }
+
+      if (_currentInterruptionStart == null) {
+        final now = DateTime.now();
+        _interruptionCount++;
+        _currentInterruptionStart = now;
+        final lastPos = _locationService.lastPosition;
+        onInterruptionStarted?.call(
+          now,
+          _currentDistanceMeters,
+          lastPos?.latitude ?? 0.0,
+          lastPos?.longitude ?? 0.0,
+          'gps_disabled',
+        );
+      }
+
+      notifyListeners();
+      return;
+    }
+
+    if (status == ServiceStatus.enabled) {
+      _isGpsDisabled = false;
+      try {
+        final position = await _locationService.getCurrentPosition();
+        if (position != null) {
+          final distance = _locationService.calculateDistanceFromCenter(
+            position.latitude,
+            position.longitude,
+          );
+          final inRange = _locationService.isWithinFocusRadius(
+            distance,
+            radiusMeters: LocationService.focusRadiusMeters,
+          );
+          _currentDistanceMeters = distance;
+          _isInRange = inRange;
+
+          if (inRange) {
+            _isPausedOutOfRange = false;
+            _isBackInRange = true;
+            _locationStatusMessage =
+                'GPS aktif & Anda berada di area fokus. Tekan Resume untuk melanjutkan.';
+            if (_currentInterruptionStart != null) {
+              final now = DateTime.now();
+              final duration = now.difference(_currentInterruptionStart!);
+              onInterruptionEnded?.call(now, duration);
+              _currentInterruptionStart = null;
+            }
+          } else {
+            _isPausedOutOfRange = true;
+            _isBackInRange = false;
+            _locationStatusMessage =
+                'GPS aktif, namun Anda di luar area fokus (${distance.toStringAsFixed(0)}m > 50m).';
+          }
+        }
+      } catch (e) {
+        debugPrint('Re-check location after GPS enabled failed: $e');
+      }
+      notifyListeners();
+    }
   }
 
   void _handleLocationUpdate(LocationUpdate update) {
@@ -560,6 +646,7 @@ class TomodoroController extends ChangeNotifier {
         update.distanceMeters,
         update.latitude,
         update.longitude,
+        'out_of_range',
       );
       notifyListeners();
       return;

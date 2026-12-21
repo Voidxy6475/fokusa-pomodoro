@@ -41,6 +41,7 @@ class LocationService {
   double? _centerLat;
   double? _centerLng;
   StreamSubscription<Position>? _positionSubscription;
+  StreamSubscription<ServiceStatus>? _serviceStatusSubscription;
   double? _lastDistanceMeters;
   Position? _lastPosition;
 
@@ -139,11 +140,15 @@ class LocationService {
     return distanceMeters <= radiusMeters;
   }
 
-  /// Mulai memantau lokasi secara kontinu (termasuk di background pada Android).
+  /// Mulai memantau lokasi dan status GPS secara kontinu (termasuk di background pada Android).
   Future<void> startMonitoring({
     required void Function(LocationUpdate update) onUpdate,
+    void Function(ServiceStatus status)? onServiceStatusChanged,
     void Function(Object error)? onError,
     double radiusMeters = focusRadiusMeters,
+    String notificationTitle = 'Fokusa Pomodoro Aktif',
+    String notificationText =
+        'Memantau area fokus Anda agar tetap dalam radius 50 meter.',
   }) async {
     await stopMonitoring();
 
@@ -153,10 +158,9 @@ class LocationService {
         accuracy: LocationAccuracy.high,
         distanceFilter: 2,
         intervalDuration: const Duration(seconds: 3),
-        foregroundNotificationConfig: const ForegroundNotificationConfig(
-          notificationTitle: 'Fokusa Pomodoro Aktif',
-          notificationText:
-              'Memantau area fokus Anda agar tetap dalam radius 50 meter.',
+        foregroundNotificationConfig: ForegroundNotificationConfig(
+          notificationTitle: notificationTitle,
+          notificationText: notificationText,
           enableWakeLock: true,
         ),
       );
@@ -164,6 +168,14 @@ class LocationService {
       locationSettings = const LocationSettings(
         accuracy: LocationAccuracy.high,
         distanceFilter: 2,
+      );
+    }
+
+    if (onServiceStatusChanged != null) {
+      _serviceStatusSubscription = Geolocator.getServiceStatusStream().listen(
+        onServiceStatusChanged,
+        onError: onError,
+        cancelOnError: false,
       );
     }
 
@@ -192,10 +204,35 @@ class LocationService {
     );
   }
 
-  /// Hentikan pemantauan lokasi.
+  /// Ambil posisi saat ini untuk pengecekan ulang terhadap titik pusat.
+  Future<Position?> getCurrentPosition() async {
+    final serviceEnabled = await Geolocator.isLocationServiceEnabled();
+    if (!serviceEnabled) return null;
+
+    final position = await Geolocator.getCurrentPosition(
+      locationSettings: const LocationSettings(
+        accuracy: LocationAccuracy.high,
+      ),
+    );
+    _lastPosition = position;
+    _lastDistanceMeters = calculateDistanceFromCenter(
+      position.latitude,
+      position.longitude,
+    );
+    return position;
+  }
+
+  /// Buka halaman pengaturan lokasi perangkat.
+  Future<bool> openLocationSettings() {
+    return Geolocator.openLocationSettings();
+  }
+
+  /// Hentikan pemantauan lokasi dan status GPS.
   Future<void> stopMonitoring() async {
     await _positionSubscription?.cancel();
     _positionSubscription = null;
+    await _serviceStatusSubscription?.cancel();
+    _serviceStatusSubscription = null;
   }
 
   /// Bersihkan titik pusat dan jarak terakhir.
