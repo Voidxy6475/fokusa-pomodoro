@@ -89,6 +89,11 @@ void main() {
     expect(location.radius, 50);
   });
 
+  test('diagnostik: PRAGMA foreign_keys aktif pada koneksi', () async {
+    final row = await db.customSelect('PRAGMA foreign_keys').getSingle();
+    expect(row.data.values.first, 1);
+  });
+
   test('sesi tanpa lokasi tidak membuat baris focus_locations', () async {
     await sessions.saveSession(record(withLocation: false));
     expect(await db.select(db.focusLocations).get(), isEmpty);
@@ -118,7 +123,8 @@ void main() {
       InterruptionRecord(
           occurredAt: DateTime(2026, 12, 21, 9, 30), reason: 'out_of_range'),
     ]));
-    await (db.delete(db.focusSessions)..where((t) => t.id.equals(id))).go();
+    await sessions.deleteSession(id);
+    expect(await db.select(db.focusSessions).get(), isEmpty);
     expect(await db.select(db.focusInterruptions).get(), isEmpty);
   });
 

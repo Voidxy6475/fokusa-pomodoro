@@ -141,6 +141,16 @@ class SessionRepository {
     return rows.map(_toHistory).toList();
   }
 
+  /// Menghapus sesi beserta interupsinya dalam satu transaksi.
+  Future<void> deleteSession(int id) {
+    return _db.transaction(() async {
+      await (_db.delete(_db.focusInterruptions)
+            ..where((t) => t.sessionId.equals(id)))
+          .go();
+      await (_db.delete(_db.focusSessions)..where((t) => t.id.equals(id))).go();
+    });
+  }
+
   Future<List<FocusInterruption>> getInterruptions(int sessionId) {
     return (_db.select(_db.focusInterruptions)
           ..where((t) => t.sessionId.equals(sessionId))

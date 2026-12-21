@@ -60,11 +60,18 @@ class PlanRepository {
     await _db.into(_db.pomodoroPlans).insertOnConflictUpdate(companion);
   }
 
-  /// Riwayat sesi tetap ada (plan_id menjadi NULL).
+  /// Riwayat sesi tetap ada (plan_id menjadi NULL). Dilakukan di kode, bukan
+  /// hanya lewat foreign key, agar tidak bergantung pada pengaturan SQLite.
   Future<void> delete(String id) async {
     final intId = int.tryParse(id);
     if (intId == null) return;
-    await (_db.delete(_db.pomodoroPlans)..where((t) => t.id.equals(intId))).go();
+    await _db.transaction(() async {
+      await (_db.update(_db.focusSessions)
+            ..where((t) => t.planId.equals(intId)))
+          .write(const FocusSessionsCompanion(planId: Value<int?>(null)));
+      await (_db.delete(_db.pomodoroPlans)..where((t) => t.id.equals(intId)))
+          .go();
+    });
   }
 
   FocusPlan _toModel(PomodoroPlan row) => FocusPlan(
