@@ -3,17 +3,26 @@ import 'package:flutter/foundation.dart';
 import 'package:geolocator/geolocator.dart';
 import '../models/focus_plan.dart';
 import '../models/session_history.dart';
+import '../repositories/settings_repository.dart';
+import '../services/database_bridge.dart';
 import '../services/location_service.dart';
 
 class TomodoroController extends ChangeNotifier {
   final LocationService _locationService;
 
-  TomodoroController({LocationService? locationService})
-      : _locationService = locationService ?? LocationService();
+  final DatabaseBridge? _bridge;
+
+  TomodoroController({LocationService? locationService, DatabaseBridge? bridge})
+      : _locationService = locationService ?? LocationService(),
+        _bridge = bridge {
+    _bridge?.attach(this);
+    _bridge?.onSaved = _refreshStats;
+  }
 
   // ===========================================================================
   // Callback / Hook untuk Integrasi Database Drift (Anggota 3)
   // ===========================================================================
+  void Function(FocusPlan plan, DateTime startTime)? onSessionStarted;
   void Function(double lat, double lng, DateTime timestamp)?
       onFocusLocationCaptured;
   void Function(
@@ -200,6 +209,7 @@ class TomodoroController extends ChangeNotifier {
   void addPlan(FocusPlan plan) {
     _plans.insert(0, plan);
     _selectedPlanId = plan.id;
+    _persist((b) => b.plans.upsert(plan));
     notifyListeners();
   }
 
@@ -207,6 +217,7 @@ class TomodoroController extends ChangeNotifier {
     final index = _plans.indexWhere((p) => p.id == updated.id);
     if (index != -1) {
       _plans[index] = updated;
+      _persist((b) => b.plans.upsert(updated));
       notifyListeners();
     }
   }
@@ -214,6 +225,7 @@ class TomodoroController extends ChangeNotifier {
   void deletePlan(String id) {
     if (_plans.length <= 1) return;
     _plans.removeWhere((p) => p.id == id);
+    _persist((b) => b.plans.delete(id));
     if (_selectedPlanId == id) {
       _selectedPlanId = _plans.first.id;
     }
@@ -233,6 +245,8 @@ class TomodoroController extends ChangeNotifier {
         radiusMeters: radiusMeters,
         physicalFocusEnabled: enabled,
       );
+      final saved = _plans[index];
+      _persist((b) => b.plans.upsert(saved));
       notifyListeners();
     }
   }
@@ -245,6 +259,7 @@ class TomodoroController extends ChangeNotifier {
   Future<void> startSession([FocusPlan? plan]) async {
     final targetPlan = plan ?? activePlan;
     _selectedPlanId = targetPlan.id;
+    onSessionStarted?.call(targetPlan, DateTime.now());
     _isBreakMode = false;
     _isSessionActive = true;
     _isAllSessionsCompleted = false;
@@ -671,24 +686,79 @@ class TomodoroController extends ChangeNotifier {
     notifyListeners();
   }
 
+  // ===========================================================================
+  // Integrasi Database (Anggota 3)
+  // ===========================================================================
+
+  List<int> _weeklyFocusMinutes = List<int>.filled(7, 0);
+
+  /// Menit fokus 7 hari terakhir (indeks 6 = hari ini) untuk grafik mingguan.
+  List<int> get weeklyFocusMinutes => List.unmodifiable(_weeklyFocusMinutes);
+
+  void _persist(Future<void> Function(DatabaseBridge b) action) {
+    final b = _bridge;
+    if (b != null) b.enqueue(() => action(b));
+  }
+
+  /// Memuat plan, riwayat, dan pengaturan dari database. Panggil sekali
+  /// sebelum runApp. Tanpa bridge, data contoh di memori tetap dipakai.
+  Future<void> loadFromDatabase() async {
+    final b = _bridge;
+    if (b == null) return;
+    try {
+      await b.seedDefaultPlansIfNeeded(List<FocusPlan>.of(_plans));
+      final plans = await b.plans.getAll();
+      if (plans.isNotEmpty) {
+        _plans
+          ..clear()
+          ..addAll(plans);
+        _selectedPlanId = _plans.first.id;
+      }
+      final prefs = await b.settings.loadPrefs();
+      _soundEnabled = prefs.soundEnabled;
+      _vibrationEnabled = prefs.vibrationEnabled;
+      _autoStartBreak = prefs.autoStartBreak;
+      _physicalFocusDefault = prefs.physicalFocusDefault;
+      _history
+        ..clear()
+        ..addAll(await b.sessions.getHistory());
+      _weeklyFocusMinutes = await b.sessions.weeklyFocusMinutes();
+    } catch (e) {
+      debugPrint('Gagal memuat database: $e');
+    }
+    notifyListeners();
+  }
+
+  Future<void> _refreshStats() async {
+    final b = _bridge;
+    if (b == null) return;
+    _weeklyFocusMinutes = await b.sessions.weeklyFocusMinutes();
+    notifyListeners();
+  }
+
   // Settings toggles
   void toggleSound(bool value) {
     _soundEnabled = value;
+    _persist((b) => b.settings.setBool(SettingKeys.soundEnabled, value));
     notifyListeners();
   }
 
   void toggleVibration(bool value) {
     _vibrationEnabled = value;
+    _persist((b) => b.settings.setBool(SettingKeys.vibrationEnabled, value));
     notifyListeners();
   }
 
   void toggleAutoStartBreak(bool value) {
     _autoStartBreak = value;
+    _persist((b) => b.settings.setBool(SettingKeys.autoStartBreak, value));
     notifyListeners();
   }
 
   void togglePhysicalFocusDefault(bool value) {
     _physicalFocusDefault = value;
+    _persist(
+        (b) => b.settings.setBool(SettingKeys.physicalFocusDefault, value));
     notifyListeners();
   }
 

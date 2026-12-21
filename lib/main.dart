@@ -1,25 +1,37 @@
 import 'package:flutter/material.dart';
 import 'controllers/tomodoro_controller.dart';
+import 'database/app_database.dart';
 import 'screens/onboarding_screen.dart';
+import 'services/database_bridge.dart';
 import 'theme/app_theme.dart';
 
-void main() {
-  runApp(const TomodoroApp());
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  final database = AppDatabase();
+  final controller = TomodoroController(bridge: DatabaseBridge(database));
+  await controller.loadFromDatabase();
+  runApp(TomodoroApp(controller: controller, database: database));
 }
 
 class TomodoroApp extends StatefulWidget {
-  const TomodoroApp({super.key});
+  const TomodoroApp({
+    super.key,
+    required this.controller,
+    required this.database,
+  });
+
+  final TomodoroController controller;
+  final AppDatabase database;
 
   @override
   State<TomodoroApp> createState() => _TomodoroAppState();
 }
 
 class _TomodoroAppState extends State<TomodoroApp> {
-  final TomodoroController _controller = TomodoroController();
-
   @override
   void dispose() {
-    _controller.dispose();
+    widget.controller.dispose();
+    widget.database.close();
     super.dispose();
   }
 
@@ -29,7 +41,7 @@ class _TomodoroAppState extends State<TomodoroApp> {
       title: 'Tomodoro',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.lightTheme,
-      home: OnboardingScreen(controller: _controller),
+      home: OnboardingScreen(controller: widget.controller),
     );
   }
 }
