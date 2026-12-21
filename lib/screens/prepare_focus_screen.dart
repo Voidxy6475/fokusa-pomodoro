@@ -134,7 +134,7 @@ class _PrepareFocusScreenState extends State<PrepareFocusScreen> {
                                   ),
                                   SizedBox(height: 2),
                                   Text(
-                                    'Simulasi area fokus aman (tanpa GPS)',
+                                    'Pemantauan GPS real-time (radius 50m)',
                                     style: TextStyle(
                                       fontSize: 12.5,
                                       color: AppColors.textSecondary,
@@ -323,7 +323,7 @@ class _PrepareFocusScreenState extends State<PrepareFocusScreen> {
                       radiusMeters: _radiusMeters,
                       enabled: _physicalFocusEnabled,
                     );
-                    widget.controller.startFocusSession(
+                    widget.controller.startSession(
                       widget.plan.copyWith(
                         locationName: _locationName,
                         radiusMeters: _radiusMeters,

@@ -2,8 +2,36 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import '../models/focus_plan.dart';
 import '../models/session_history.dart';
+import '../services/location_service.dart';
 
 class TomodoroController extends ChangeNotifier {
+  final LocationService _locationService;
+
+  TomodoroController({LocationService? locationService})
+      : _locationService = locationService ?? LocationService();
+
+  // ===========================================================================
+  // Callback / Hook untuk Integrasi Database Drift (Anggota 3)
+  // ===========================================================================
+  void Function(double lat, double lng, DateTime timestamp)?
+      onFocusLocationCaptured;
+  void Function(
+    DateTime startTime,
+    double distanceMeters,
+    double lat,
+    double lng,
+  )? onInterruptionStarted;
+  void Function(DateTime returnTime, Duration interruptionDuration)?
+      onInterruptionEnded;
+  void Function({
+    required FocusPlan plan,
+    required Duration actualFocusDuration,
+    required Duration actualBreakDuration,
+    required int interruptionCount,
+    required int sessionsCompleted,
+    required String status,
+  })? onSessionCompleted;
+
   final List<FocusPlan> _plans = [
     const FocusPlan(
       id: '1',
@@ -27,7 +55,7 @@ class TomodoroController extends ChangeNotifier {
       totalSessions: 3,
       physicalFocusEnabled: true,
       locationName: 'Perpustakaan',
-      radiusMeters: 100,
+      radiusMeters: 50,
     ),
     const FocusPlan(
       id: '3',
@@ -39,7 +67,7 @@ class TomodoroController extends ChangeNotifier {
       totalSessions: 2,
       physicalFocusEnabled: false,
       locationName: 'Studio Kerja',
-      radiusMeters: 30,
+      radiusMeters: 50,
     ),
   ];
 
@@ -69,13 +97,31 @@ class TomodoroController extends ChangeNotifier {
   int _currentTabIndex = 0;
   String _selectedPlanId = '1';
 
-  // Timer state
+  // Timer Engine state (berbasis DateTime.now() agar akurat di background)
   Timer? _timer;
+  DateTime? _phaseEndTime;
+  DateTime? _phaseSegmentStartTime;
   int _remainingSeconds = 35 * 60;
   int _totalSeconds = 35 * 60;
   int _currentSessionNumber = 1;
   bool _isRunning = false;
   bool _isBreakMode = false;
+  bool _isSessionActive = false;
+  bool _isAllSessionsCompleted = false;
+
+  // Akumulasi durasi aktual
+  Duration _actualFocusDuration = Duration.zero;
+  Duration _actualBreakDuration = Duration.zero;
+
+  // GPS & Geofencing state (radius 50 meter)
+  double _currentDistanceMeters = 0.0;
+  bool _isInRange = true;
+  bool _isPausedOutOfRange = false;
+  bool _isBackInRange = false;
+  bool _isLocationReady = false;
+  String? _locationStatusMessage;
+  int _interruptionCount = 0;
+  DateTime? _currentInterruptionStart;
 
   // Settings state
   bool _soundEnabled = true;
@@ -84,17 +130,37 @@ class TomodoroController extends ChangeNotifier {
   bool _physicalFocusDefault = true;
 
   // Getters
+  LocationService get locationService => _locationService;
   List<FocusPlan> get plans => List.unmodifiable(_plans);
   List<SessionHistory> get history => List.unmodifiable(_history);
   int get currentTabIndex => _currentTabIndex;
-  FocusPlan get activePlan =>
-      _plans.firstWhere((p) => p.id == _selectedPlanId, orElse: () => _plans.first);
+  FocusPlan get activePlan => _plans.firstWhere(
+        (p) => p.id == _selectedPlanId,
+        orElse: () => _plans.first,
+      );
 
   int get remainingSeconds => _remainingSeconds;
   int get totalSeconds => _totalSeconds;
   int get currentSessionNumber => _currentSessionNumber;
   bool get isRunning => _isRunning;
   bool get isBreakMode => _isBreakMode;
+  bool get isSessionActive => _isSessionActive;
+  bool get isAllSessionsCompleted => _isAllSessionsCompleted;
+
+  Duration get actualFocusDuration => _actualFocusDuration;
+  Duration get actualBreakDuration => _actualBreakDuration;
+
+  double get currentDistanceMeters => _currentDistanceMeters;
+  bool get isInRange => _isInRange;
+  bool get isPausedOutOfRange => _isPausedOutOfRange;
+  bool get isBackInRange => _isBackInRange;
+  bool get isLocationReady => _isLocationReady;
+  String? get locationStatusMessage => _locationStatusMessage;
+  int get interruptionCount => _interruptionCount;
+  double get activeRadiusMeters => LocationService.focusRadiusMeters;
+
+  /// Tombol Resume hanya terkunci saat sedang terjeda karena keluar area fokus.
+  bool get canResume => !_isPausedOutOfRange;
 
   bool get soundEnabled => _soundEnabled;
   bool get vibrationEnabled => _vibrationEnabled;
@@ -103,7 +169,7 @@ class TomodoroController extends ChangeNotifier {
 
   double get progress {
     if (_totalSeconds <= 0) return 0;
-    return 1.0 - (_remainingSeconds / _totalSeconds);
+    return (1.0 - (_remainingSeconds / _totalSeconds)).clamp(0.0, 1.0);
   }
 
   String get formattedTime {
@@ -150,7 +216,12 @@ class TomodoroController extends ChangeNotifier {
     notifyListeners();
   }
 
-  void updatePlanLocation(String id, {String? locationName, int? radiusMeters, bool? enabled}) {
+  void updatePlanLocation(
+    String id, {
+    String? locationName,
+    int? radiusMeters,
+    bool? enabled,
+  }) {
     final index = _plans.indexWhere((p) => p.id == id);
     if (index != -1) {
       _plans[index] = _plans[index].copyWith(
@@ -162,18 +233,51 @@ class TomodoroController extends ChangeNotifier {
     }
   }
 
-  void startFocusSession(FocusPlan plan) {
-    _selectedPlanId = plan.id;
+  // ===========================================================================
+  // Timer Engine & Session Management
+  // ===========================================================================
+
+  /// Memulai sesi Pomodoro baru dari activePlan (atau plan yang diberikan).
+  Future<void> startSession([FocusPlan? plan]) async {
+    final targetPlan = plan ?? activePlan;
+    _selectedPlanId = targetPlan.id;
     _isBreakMode = false;
+    _isSessionActive = true;
+    _isAllSessionsCompleted = false;
     _currentSessionNumber = 1;
-    _totalSeconds = plan.focusMinutes * 60;
+    _actualFocusDuration = Duration.zero;
+    _actualBreakDuration = Duration.zero;
+    _interruptionCount = 0;
+    _currentInterruptionStart = null;
+    _isPausedOutOfRange = false;
+    _isBackInRange = false;
+    _isInRange = true;
+    _currentDistanceMeters = 0.0;
+    _locationStatusMessage = null;
+
+    _totalSeconds = targetPlan.focusMinutes * 60;
     _remainingSeconds = _totalSeconds;
+
+    if (targetPlan.physicalFocusEnabled) {
+      await _initLocationAndStartMonitoring();
+    } else {
+      await _locationService.stopMonitoring();
+      _isLocationReady = false;
+    }
+
     _startTicker();
     notifyListeners();
   }
 
+  /// Alias untuk kompatibilitas dengan layar yang sudah dibuat Anggota 1.
+  Future<void> startFocusSession(FocusPlan plan) => startSession(plan);
+
   void startBreakSession() {
+    _commitElapsedSegment();
     _isBreakMode = true;
+    _isPausedOutOfRange = false;
+    _isBackInRange = false;
+    _locationService.stopMonitoring();
     _totalSeconds = activePlan.breakMinutes * 60;
     _remainingSeconds = _totalSeconds;
     _startTicker();
@@ -181,38 +285,113 @@ class TomodoroController extends ChangeNotifier {
   }
 
   void continueNextFocus() {
+    _commitElapsedSegment();
     _isBreakMode = false;
     if (_currentSessionNumber < activePlan.totalSessions) {
       _currentSessionNumber++;
     }
+    _isPausedOutOfRange = false;
+    _isBackInRange = false;
     _totalSeconds = activePlan.focusMinutes * 60;
     _remainingSeconds = _totalSeconds;
+    if (activePlan.physicalFocusEnabled) {
+      _startLocationMonitoring();
+    }
+    _startTicker();
+    notifyListeners();
+  }
+
+  /// Menjeda timer secara manual.
+  void pauseTimer() {
+    if (!_isRunning) return;
+    _syncRemainingFromClock();
+    _commitElapsedSegment();
+    _timer?.cancel();
+    _timer = null;
+    _phaseEndTime = null;
+    _isRunning = false;
+    notifyListeners();
+  }
+
+  /// Melanjutkan timer secara manual (ditolak jika masih di luar radius 50m).
+  void resumeTimer() {
+    if (_isRunning) return;
+    if (_isPausedOutOfRange) {
+      // Terkunci selama pengguna masih di luar area fokus.
+      return;
+    }
+    if (_isBackInRange) {
+      _isBackInRange = false;
+    }
     _startTicker();
     notifyListeners();
   }
 
   void togglePause() {
     if (_isRunning) {
-      _timer?.cancel();
-      _isRunning = false;
+      pauseTimer();
     } else {
-      _startTicker();
+      resumeTimer();
     }
-    notifyListeners();
+  }
+
+  /// Berpindah fase secara manual: Focus -> Break atau Break -> Focus berikutnya.
+  void skipPhase() {
+    _syncRemainingFromClock();
+    _commitElapsedSegment();
+    _timer?.cancel();
+    _timer = null;
+    _phaseEndTime = null;
+    _isRunning = false;
+
+    if (!_isBreakMode) {
+      if (_currentSessionNumber >= activePlan.totalSessions) {
+        endSession(status: 'Selesai');
+      } else {
+        startBreakSession();
+      }
+    } else {
+      continueNextFocus();
+    }
   }
 
   void resetTimer() {
     _timer?.cancel();
+    _timer = null;
+    _phaseEndTime = null;
+    _phaseSegmentStartTime = null;
     _isRunning = false;
+    _isPausedOutOfRange = false;
+    _isBackInRange = false;
     _remainingSeconds = _totalSeconds;
     notifyListeners();
   }
 
-  void completeSessionEarly({bool markAsCompleted = true}) {
+  /// Mengakhiri seluruh sesi Pomodoro, mencatat durasi aktual & memicu callback DB.
+  Future<void> endSession({String status = 'Dihentikan'}) async {
+    _syncRemainingFromClock();
+    _commitElapsedSegment();
     _timer?.cancel();
+    _timer = null;
+    _phaseEndTime = null;
     _isRunning = false;
-    final elapsedSeconds = _totalSeconds - _remainingSeconds;
-    final elapsedMinutes = (elapsedSeconds / 60).ceil().clamp(1, activePlan.focusMinutes);
+    _isSessionActive = false;
+
+    // Jika sedang dalam interruption saat sesi diakhiri, tutup interruption tersebut.
+    if (_currentInterruptionStart != null) {
+      final now = DateTime.now();
+      final duration = now.difference(_currentInterruptionStart!);
+      onInterruptionEnded?.call(now, duration);
+      _currentInterruptionStart = null;
+    }
+
+    await _locationService.stopMonitoring();
+    _isPausedOutOfRange = false;
+    _isBackInRange = false;
+
+    final focusMinutes = (_actualFocusDuration.inSeconds / 60)
+        .round()
+        .clamp(0, activePlan.focusMinutes * activePlan.totalSessions);
 
     _history.insert(
       0,
@@ -220,29 +399,189 @@ class TomodoroController extends ChangeNotifier {
         id: DateTime.now().millisecondsSinceEpoch.toString(),
         planTitle: activePlan.title,
         category: activePlan.category,
-        durationMinutes: markAsCompleted ? activePlan.focusMinutes : elapsedMinutes,
+        durationMinutes: focusMinutes > 0 ? focusMinutes : 1,
         sessionsCompleted: _currentSessionNumber,
         completedAt: DateTime.now(),
-        status: markAsCompleted ? 'Selesai' : 'Dihentikan',
-        physicalFocusVerified: activePlan.physicalFocusEnabled,
+        status: status,
+        physicalFocusVerified:
+            activePlan.physicalFocusEnabled && _interruptionCount == 0,
       ),
     );
+
+    onSessionCompleted?.call(
+      plan: activePlan,
+      actualFocusDuration: _actualFocusDuration,
+      actualBreakDuration: _actualBreakDuration,
+      interruptionCount: _interruptionCount,
+      sessionsCompleted: _currentSessionNumber,
+      status: status,
+    );
+
     notifyListeners();
+  }
+
+  /// Alias untuk kompatibilitas layar Anggota 1.
+  Future<void> completeSessionEarly({bool markAsCompleted = true}) {
+    return endSession(status: markAsCompleted ? 'Selesai' : 'Dihentikan');
   }
 
   void _startTicker() {
     _timer?.cancel();
+    final now = DateTime.now();
+    _phaseSegmentStartTime = now;
+    _phaseEndTime = now.add(Duration(seconds: _remainingSeconds));
     _isRunning = true;
-    _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
-      if (_remainingSeconds > 0) {
-        _remainingSeconds--;
-        notifyListeners();
+
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+      _syncRemainingFromClock();
+      if (_remainingSeconds <= 0) {
+        _handlePhaseComplete();
       } else {
-        timer.cancel();
-        _isRunning = false;
         notifyListeners();
       }
     });
+  }
+
+  void _syncRemainingFromClock() {
+    if (_phaseEndTime == null) return;
+    final diff = _phaseEndTime!.difference(DateTime.now()).inSeconds;
+    _remainingSeconds = diff > 0 ? diff : 0;
+  }
+
+  void _commitElapsedSegment() {
+    if (_phaseSegmentStartTime == null) return;
+    final elapsed = DateTime.now().difference(_phaseSegmentStartTime!);
+    _phaseSegmentStartTime = null;
+    if (elapsed.inSeconds <= 0) return;
+
+    if (_isBreakMode) {
+      _actualBreakDuration += elapsed;
+    } else {
+      _actualFocusDuration += elapsed;
+    }
+  }
+
+  void _handlePhaseComplete() {
+    _commitElapsedSegment();
+    _timer?.cancel();
+    _timer = null;
+    _phaseEndTime = null;
+    _isRunning = false;
+
+    if (!_isBreakMode) {
+      if (_currentSessionNumber >= activePlan.totalSessions) {
+        _isAllSessionsCompleted = true;
+        endSession(status: 'Selesai');
+      } else {
+        if (_autoStartBreak) {
+          startBreakSession();
+        } else {
+          _isBreakMode = true;
+          _totalSeconds = activePlan.breakMinutes * 60;
+          _remainingSeconds = _totalSeconds;
+          _locationService.stopMonitoring();
+          notifyListeners();
+        }
+      }
+    } else {
+      continueNextFocus();
+    }
+  }
+
+  // ===========================================================================
+  // GPS Monitoring & Geofencing (Auto-Pause / Manual Resume)
+  // ===========================================================================
+
+  Future<void> _initLocationAndStartMonitoring() async {
+    try {
+      final position = await _locationService.captureCenterPoint();
+      if (position != null) {
+        _isLocationReady = true;
+        _isInRange = true;
+        _currentDistanceMeters = 0.0;
+        _locationStatusMessage = 'Titik fokus terkunci (radius 50m)';
+        onFocusLocationCaptured?.call(
+          position.latitude,
+          position.longitude,
+          DateTime.now(),
+        );
+        await _startLocationMonitoring();
+      } else {
+        _isLocationReady = false;
+        _locationStatusMessage =
+            'Izin lokasi belum aktif. Timer tetap berjalan tanpa geofencing.';
+      }
+    } catch (e) {
+      _isLocationReady = false;
+      _locationStatusMessage = 'Gagal mengambil lokasi GPS.';
+      debugPrint('LocationService error: $e');
+    }
+  }
+
+  Future<void> _startLocationMonitoring() async {
+    await _locationService.startMonitoring(
+      radiusMeters: LocationService.focusRadiusMeters,
+      onUpdate: _handleLocationUpdate,
+      onError: (error) {
+        debugPrint('GPS stream error: $error');
+        _locationStatusMessage = 'Sinyal GPS terganggu.';
+        notifyListeners();
+      },
+    );
+  }
+
+  void _handleLocationUpdate(LocationUpdate update) {
+    _currentDistanceMeters = update.distanceMeters;
+    _isInRange = update.isInRange;
+
+    // Hanya berlaku selama fase Focus
+    if (_isBreakMode || !_isSessionActive) {
+      notifyListeners();
+      return;
+    }
+
+    if (!update.isInRange && _isRunning && !_isPausedOutOfRange) {
+      // AUTO-PAUSE: pengguna keluar dari radius 50 meter
+      _syncRemainingFromClock();
+      _commitElapsedSegment();
+      _timer?.cancel();
+      _timer = null;
+      _phaseEndTime = null;
+      _isRunning = false;
+      _isPausedOutOfRange = true;
+      _isBackInRange = false;
+      _interruptionCount++;
+      _currentInterruptionStart = update.timestamp;
+      _locationStatusMessage =
+          'Anda keluar dari area fokus (${update.distanceMeters.toStringAsFixed(0)}m > 50m). Timer dijeda.';
+
+      onInterruptionStarted?.call(
+        update.timestamp,
+        update.distanceMeters,
+        update.latitude,
+        update.longitude,
+      );
+      notifyListeners();
+      return;
+    }
+
+    if (update.isInRange && _isPausedOutOfRange) {
+      // KEMBALI KE AREA: buka kunci tombol Resume, JANGAN auto-resume
+      _isPausedOutOfRange = false;
+      _isBackInRange = true;
+      _locationStatusMessage =
+          'Anda sudah kembali ke area fokus. Tekan Resume untuk melanjutkan.';
+
+      if (_currentInterruptionStart != null) {
+        final duration = update.timestamp.difference(_currentInterruptionStart!);
+        onInterruptionEnded?.call(update.timestamp, duration);
+        _currentInterruptionStart = null;
+      }
+      notifyListeners();
+      return;
+    }
+
+    notifyListeners();
   }
 
   // Settings toggles
@@ -269,6 +608,7 @@ class TomodoroController extends ChangeNotifier {
   @override
   void dispose() {
     _timer?.cancel();
+    _locationService.dispose();
     super.dispose();
   }
 }

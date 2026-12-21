@@ -18,8 +18,10 @@ class FocusTimerScreen extends StatelessWidget {
       remainingTime: controller.formattedTime,
     );
     if (confirmed == true && context.mounted) {
-      controller.completeSessionEarly(markAsCompleted: true);
-      Navigator.of(context).pop();
+      await controller.endSession(status: 'Selesai');
+      if (context.mounted) {
+        Navigator.of(context).pop();
+      }
     }
   }
 
@@ -40,16 +42,22 @@ class FocusTimerScreen extends StatelessWidget {
             actions: [
               TextButton.icon(
                 onPressed: () {
-                  controller.startBreakSession();
-                  Navigator.of(context).pushReplacement(
-                    MaterialPageRoute(
-                      builder: (_) => BreakTimerScreen(controller: controller),
-                    ),
-                  );
+                  controller.skipPhase();
+                  if (controller.isBreakMode) {
+                    Navigator.of(context).pushReplacement(
+                      MaterialPageRoute(
+                        builder: (_) =>
+                            BreakTimerScreen(controller: controller),
+                      ),
+                    );
+                  } else if (!controller.isSessionActive) {
+                    Navigator.of(context).pop();
+                  }
                 },
                 icon: const Icon(Icons.coffee_outlined, size: 18),
                 label: const Text('Break'),
-                style: TextButton.styleFrom(foregroundColor: AppColors.secondary),
+                style:
+                    TextButton.styleFrom(foregroundColor: AppColors.secondary),
               ),
             ],
           ),
@@ -81,43 +89,81 @@ class FocusTimerScreen extends StatelessWidget {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        const Icon(
+                        Icon(
                           Icons.location_on_rounded,
                           size: 15,
-                          color: AppColors.secondary,
+                          color: controller.isPausedOutOfRange
+                              ? Colors.redAccent
+                              : AppColors.secondary,
                         ),
                         const SizedBox(width: 4),
                         Text(
-                          '${plan.locationName} (${plan.radiusMeters}m)',
-                          style: const TextStyle(
+                          controller.isLocationReady
+                              ? '${plan.locationName} • ${controller.currentDistanceMeters.toStringAsFixed(0)}m / ${controller.activeRadiusMeters.toStringAsFixed(0)}m'
+                              : '${plan.locationName} (${plan.radiusMeters}m)',
+                          style: TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.w600,
-                            color: AppColors.secondary,
+                            color: controller.isPausedOutOfRange
+                                ? Colors.redAccent
+                                : AppColors.secondary,
                           ),
                         ),
                       ],
                     ),
+                    if (controller.isPausedOutOfRange ||
+                        controller.isBackInRange) ...[
+                      const SizedBox(height: 8),
+                      StatusBadge(
+                        label: controller.isPausedOutOfRange
+                            ? 'Di luar area fokus — Resume terkunci'
+                            : 'Kembali di area — Tekan Resume',
+                        color: controller.isPausedOutOfRange
+                            ? Colors.redAccent
+                            : AppColors.secondary,
+                        backgroundColor: controller.isPausedOutOfRange
+                            ? Colors.redAccent.withValues(alpha: 0.12)
+                            : AppColors.secondaryLight,
+                        icon: controller.isPausedOutOfRange
+                            ? Icons.location_off_rounded
+                            : Icons.check_circle_outline_rounded,
+                      ),
+                    ],
                   ],
                   const SizedBox(height: 36),
                   CircularTimerRing(
                     progress: controller.progress,
                     timeText: controller.formattedTime,
-                    statusLabel: controller.isRunning ? 'Sedang Fokus' : 'Dijeda',
-                    ringColor: AppColors.primary,
+                    statusLabel: controller.isRunning
+                        ? 'Sedang Fokus'
+                        : controller.isPausedOutOfRange
+                            ? 'Di Luar Area'
+                            : 'Dijeda',
+                    ringColor: controller.isPausedOutOfRange
+                        ? Colors.redAccent
+                        : AppColors.primary,
                     size: 260,
                   ),
                   const SizedBox(height: 40),
                   SizedBox(
                     width: double.infinity,
                     child: ElevatedButton.icon(
-                      onPressed: controller.togglePause,
+                      onPressed: controller.isRunning || controller.canResume
+                          ? controller.togglePause
+                          : null,
                       icon: Icon(
                         controller.isRunning
                             ? Icons.pause_rounded
                             : Icons.play_arrow_rounded,
                         size: 24,
                       ),
-                      label: Text(controller.isRunning ? 'Pause' : 'Resume'),
+                      label: Text(
+                        controller.isRunning
+                            ? 'Pause'
+                            : controller.isPausedOutOfRange
+                                ? 'Di Luar Area (Terkunci)'
+                                : 'Resume',
+                      ),
                     ),
                   ),
                   const SizedBox(height: 12),

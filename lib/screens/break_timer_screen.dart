@@ -64,10 +64,11 @@ class BreakTimerScreen extends StatelessWidget {
                     width: double.infinity,
                     child: ElevatedButton.icon(
                       onPressed: () {
-                        controller.continueNextFocus();
+                        controller.skipPhase();
                         Navigator.of(context).pushReplacement(
                           MaterialPageRoute(
-                            builder: (_) => FocusTimerScreen(controller: controller),
+                            builder: (_) =>
+                                FocusTimerScreen(controller: controller),
                           ),
                         );
                       },
@@ -90,9 +91,11 @@ class BreakTimerScreen extends StatelessWidget {
                       const SizedBox(width: 12),
                       Expanded(
                         child: OutlinedButton(
-                          onPressed: () {
-                            controller.completeSessionEarly(markAsCompleted: true);
-                            Navigator.of(context).pop();
+                          onPressed: () async {
+                            await controller.endSession(status: 'Selesai');
+                            if (context.mounted) {
+                              Navigator.of(context).pop();
+                            }
                           },
                           child: const Text('End Session'),
                         ),
