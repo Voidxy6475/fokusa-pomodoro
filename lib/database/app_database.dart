@@ -18,7 +18,15 @@ class AppDatabase extends _$AppDatabase {
   /// Tanpa argumen: database SQLite di penyimpanan perangkat.
   /// Untuk tes, berikan `NativeDatabase.memory()`.
   AppDatabase([QueryExecutor? executor])
-      : super(executor ?? driftDatabase(name: 'fokusa'));
+      : super(executor ?? _openDefault());
+
+  static QueryExecutor _openDefault() => driftDatabase(
+        name: 'fokusa',
+        native: DriftNativeOptions(
+          // Aktif sejak koneksi dibuka (pragma ini diabaikan di dalam transaksi).
+          setup: (raw) => raw.execute('PRAGMA foreign_keys = ON'),
+        ),
+      );
 
   @override
   int get schemaVersion => 1;
@@ -26,7 +34,7 @@ class AppDatabase extends _$AppDatabase {
   @override
   MigrationStrategy get migration => MigrationStrategy(
         beforeOpen: (details) async {
-          // Wajib agar ON DELETE SET NULL / CASCADE berjalan di SQLite.
+          // Cadangan; aktivasi utama ada di `setup` koneksi.
           await customStatement('PRAGMA foreign_keys = ON');
         },
       );

@@ -1,10 +1,11 @@
-import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fokusa_pomodoro/controllers/tomodoro_controller.dart';
 import 'package:fokusa_pomodoro/database/app_database.dart';
 import 'package:fokusa_pomodoro/models/focus_plan.dart';
 import 'package:fokusa_pomodoro/repositories/settings_repository.dart';
 import 'package:fokusa_pomodoro/services/database_bridge.dart';
+
+import 'test_db.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -14,7 +15,7 @@ void main() {
   late TomodoroController controller;
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = createTestDatabase();
     bridge = DatabaseBridge(db);
     controller = TomodoroController(bridge: bridge);
     await controller.loadFromDatabase();

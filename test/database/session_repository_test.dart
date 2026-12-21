@@ -1,9 +1,10 @@
-import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fokusa_pomodoro/database/app_database.dart';
 import 'package:fokusa_pomodoro/models/focus_plan.dart';
 import 'package:fokusa_pomodoro/repositories/plan_repository.dart';
 import 'package:fokusa_pomodoro/repositories/session_repository.dart';
+
+import 'test_db.dart';
 
 void main() {
   late AppDatabase db;
@@ -45,7 +46,7 @@ void main() {
   }
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = createTestDatabase();
     sessions = SessionRepository(db);
     plans = PlanRepository(db);
     await plans.upsert(plan);

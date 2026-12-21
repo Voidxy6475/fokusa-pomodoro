@@ -1,14 +1,15 @@
-import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fokusa_pomodoro/database/app_database.dart';
 import 'package:fokusa_pomodoro/repositories/settings_repository.dart';
+
+import 'test_db.dart';
 
 void main() {
   late AppDatabase db;
   late SettingsRepository repo;
 
   setUp(() {
-    db = AppDatabase(NativeDatabase.memory());
+    db = createTestDatabase();
     repo = SettingsRepository(db);
   });
   tearDown(() => db.close());
