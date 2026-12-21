@@ -14,7 +14,7 @@ Future<void> main() async {
 }
 
 class TomodoroApp extends StatefulWidget {
-  const TomodoroApp({
+  const TomodoroApp({ 
     super.key,
     required this.controller,
     required this.database,
