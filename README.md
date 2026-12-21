@@ -800,4 +800,8 @@ kesepakatan anggota kelompok dan institusi.
 
 ------------------------------------------------------------------------
 
+<<<<<<< HEAD
 **Fokusa --- Atur fokusmu, jaga ritmemu.**
+=======
+**Fokusa --- Atur fokusmu, jaga ritmemu.**
+>>>>>>> develop
